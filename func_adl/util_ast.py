@@ -10,6 +10,22 @@ from types import ModuleType
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union, cast
 
 
+def literal_index(node: ast.AST) -> Optional[int]:
+    """Read a literal integer index, including the unary sign in expressions like a[-1]."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return node.value
+    if (
+        isinstance(node, ast.UnaryOp)
+        and isinstance(node.operand, ast.Constant)
+        and isinstance(node.operand.value, int)
+    ):
+        if isinstance(node.op, ast.USub):
+            return -node.operand.value
+        if isinstance(node.op, ast.UAdd):
+            return node.operand.value
+    return None
+
+
 def as_literal(p: Union[str, int, float, bool, None]) -> ast.Constant:
     """Convert a python constant into an AST constant node.
 

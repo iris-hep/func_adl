@@ -2,6 +2,7 @@ import ast
 import copy
 from typing import cast
 
+import pytest
 from astunparse import unparse
 
 from func_adl.ast.function_simplifier import FuncADLIndexError, simplify_chained_calls
@@ -188,6 +189,22 @@ def test_selectmany_selectmany():
 def test_tuple_select():
     # (t1, t2)[0] should be t1.
     util_process("(t1,t2)[0]", "t1")
+
+
+def test_negative_literal_indices():
+    util_process("(t1,t2)[-1]", "t2")
+    util_process("[t1,t2][-2]", "t1")
+    util_process("[t1,t2][+1]", "t2")
+    util_process("(lambda t: t[-1])((j1, j2))", "j2")
+
+
+def test_leave_dynamic_index_intact():
+    util_process("(t1,t2)[-i]", "(t1,t2)[-i]")
+
+
+def test_negative_index_past_start():
+    with pytest.raises(FuncADLIndexError):
+        util_process("(t1,t2)[-3]", "0")
 
 
 def test_tuple_select_copy_made():

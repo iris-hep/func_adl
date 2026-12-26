@@ -781,16 +781,24 @@ def test_indexed_tuple():
     assert expr_type == Iterable[float]
 
 
-def test_indexed_tuple_out_of_bounds():
-    "Check that we can type-follow through dictionaries"
+def test_indexed_tuple_from_end():
+    s = ast_lambda("(e.Jets(), 0)[-2].Select(lambda j: j.pt())")
+    objs = ObjectStream[Event](ast.Name(id="e", ctx=ast.Load()))
+    _, _, expr_type = remap_by_types(objs, {"e": Event}, s)
+    assert expr_type == Iterable[float]
+
+
+@pytest.mark.parametrize("index", [3, -3])
+def test_indexed_tuple_out_of_bounds(index):
+    "Reject indices outside either end of a tuple."
 
     with pytest.raises(ValueError) as e:
-        s = ast_lambda("(e.Jets(),)[3].Select(lambda j: j.pt())")
+        s = ast_lambda(f"(e.Jets(),)[{index}].Select(lambda j: j.pt())")
         objs = ObjectStream[Event](ast.Name(id="e", ctx=ast.Load()))
 
         new_objs, new_s, expr_type = remap_by_types(objs, {"e": Event}, s)
 
-    assert "3" in str(e)
+    assert str(index) in str(e)
 
 
 def test_indexed_tuple_bad_slice():
