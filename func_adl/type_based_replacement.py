@@ -22,7 +22,7 @@ from typing import (
 )
 
 from .object_stream import ObjectStream
-from .util_ast import as_literal, scan_for_metadata
+from .util_ast import as_literal, indexed_element, literal_index, scan_for_metadata
 from .util_types import (
     get_args,
     get_method_and_class,
@@ -904,18 +904,22 @@ def remap_by_types(
             t_node = self.generic_visit(node)
             assert isinstance(t_node, ast.Subscript)
             if isinstance(t_node.value, ast.Tuple):
-                _slice = t_node.slice
-                if not isinstance(_slice, ast.Constant):
+                index = literal_index(t_node.slice)
+                if index is None:
+                    raise ValueError(f"Tuple index in {ast.unparse(node)} is not valid.")
+                try:
+                    selected = indexed_element(t_node.value.elts, index)
+                except IndexError as error:
                     raise ValueError(
-                        f"Slices must be indexable constants only - {ast.dump(_slice)} is not "
-                        "valid."
+                        f"Index {index} out of range for {ast.unparse(node.value)}"
+                    ) from error
+                if selected is None:
+                    raise ValueError(
+                        f"Tuple index in {ast.unparse(node)} depends on unpacked values."
                     )
-                assert isinstance(_slice.value, int)
-                index = _slice.value
-                if len(t_node.value.elts) <= index:
-                    raise ValueError(f"Index {index} out of range for {ast.dump(node.value)}")
-                self._found_types[node] = self.lookup_type(t_node.value.elts[index])
-                self._found_types[t_node] = self.lookup_type(t_node.value.elts[index])
+                element_type = self.lookup_type(selected)
+                self._found_types[node] = element_type
+                self._found_types[t_node] = element_type
             elif ((dc := self.lookup_type(t_node.value)) is not None) and is_dataclass(dc):
                 dc_types = get_type_hints(dc)
                 _slice = ast.literal_eval(t_node.slice)

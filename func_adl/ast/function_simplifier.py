@@ -11,6 +11,7 @@ from func_adl.ast.func_adl_ast_utils import (
 )
 from func_adl.util_ast import (
     function_call,
+    indexed_element,
     lambda_body,
     lambda_body_replace,
     lambda_build,
@@ -18,6 +19,7 @@ from func_adl.util_ast import (
     lambda_is_identity,
     lambda_is_true,
     lambda_unwrap,
+    literal_index,
 )
 
 argument_var_counter = 0
@@ -436,41 +438,16 @@ class simplify_chained_calls(FuncADLNodeTransformer):
         else:
             return FuncADLNodeTransformer.visit_Call(self, call_node)
 
-    def visit_Subscript_Tuple(self, v: ast.Tuple, s: ast.Constant):
-        """
-        (t1, t2, t3...)[1] => t2
-
-        Only works if index is a number
-        """
-        # Get the value out - this is due to supporting python 3.7-3.9
-        n = s.value
-        if n is None:
-            return ast.Subscript(v, s, ast.Load())  # type: ignore
-        assert isinstance(n, int), "Programming error: index is not an integer in tuple subscript"
-        if n >= len(v.elts):
-            raise FuncADLIndexError(
-                f"Attempt to access the {n}th element of a tuple only"
-                f" {len(v.elts)} values long."
-            )
-
-        return copy.deepcopy(v.elts[n])
-
-    def visit_Subscript_List(self, v: ast.List, s: ast.Constant):
-        """
-        [t1, t2, t3...][1] => t2
-
-        Only works if index is a number
-        """
-        n = s.value
-        if n is None:
-            return ast.Subscript(v, s, ast.Load())  # type: ignore
-        if n >= len(v.elts):
-            raise FuncADLIndexError(
-                f"Attempt to access the {n}th element of a tuple"
-                f" only {len(v.elts)} values long."
-            )
-
-        return copy.deepcopy(v.elts[n])
+    def visit_Subscript_Sequence(self, v: Union[ast.Tuple, ast.List], s: ast.expr):
+        """Resolve a literal index into a tuple or list, counting from the end if negative."""
+        index = literal_index(s)
+        try:
+            selected = indexed_element(v.elts, index) if index is not None else None
+        except IndexError as error:
+            raise FuncADLIndexError(f"Index {index} out of range for {ast.unparse(v)}") from error
+        if selected is None:
+            return ast.Subscript(v, s, ast.Load())
+        return copy.deepcopy(selected)
 
     def visit_Subscript_Dict(self, v: ast.Dict, s: ast.Constant):
         """
@@ -516,10 +493,8 @@ class simplify_chained_calls(FuncADLNodeTransformer):
         """
         v = self.visit(node.value)
         s = self.visit(node.slice)
-        if type(v) is ast.Tuple:
-            return self.visit_Subscript_Tuple(v, s)
-        if type(v) is ast.List:
-            return self.visit_Subscript_List(v, s)
+        if isinstance(v, (ast.Tuple, ast.List)):
+            return self.visit_Subscript_Sequence(v, s)
         if type(v) is ast.Dict:
             return self.visit_Subscript_Dict(v, s)
 

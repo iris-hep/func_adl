@@ -2,6 +2,7 @@ import ast
 import copy
 from typing import cast
 
+import pytest
 from astunparse import unparse
 
 from func_adl.ast.function_simplifier import FuncADLIndexError, simplify_chained_calls
@@ -188,6 +189,35 @@ def test_selectmany_selectmany():
 def test_tuple_select():
     # (t1, t2)[0] should be t1.
     util_process("(t1,t2)[0]", "t1")
+
+
+def test_negative_literal_indices():
+    util_process("(t1,t2)[-1]", "t2")
+    util_process("[t1,t2][-2]", "t1")
+    util_process("[t1,t2][+1]", "t2")
+    util_process("(lambda t: t[-1])((j1, j2))", "j2")
+
+
+def test_signed_indices_with_unpacking():
+    util_process("(7, *('left', 'right'))[-2]", "'left'")
+    util_process("[7, *('left', 'right')][-1]", "'right'")
+    util_process("(7, *('left', 'right'))[-3]", "7")
+    util_process("(7, *['left', 'right'], 2.0)[+2]", "'right'")
+    util_process("(*xs, 7)[-1]", "7")
+    util_process("(7, *[8, *xs, 9], 10)[-2]", "9")
+    util_process("(7, *xs)[0]", "7")
+    util_process("(7, *xs)[-2]", "(7, *xs)[-2]")
+    with pytest.raises(FuncADLIndexError):
+        util_process("(7, *())[-2]", "0")
+
+
+def test_leave_dynamic_index_intact():
+    util_process("(t1,t2)[-i]", "(t1,t2)[-i]")
+
+
+def test_negative_index_past_start():
+    with pytest.raises(FuncADLIndexError):
+        util_process("(t1,t2)[-3]", "0")
 
 
 def test_tuple_select_copy_made():
