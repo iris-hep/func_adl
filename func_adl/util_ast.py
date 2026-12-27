@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import is_dataclass
 from enum import Enum
 from types import ModuleType
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union, cast
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union, cast
 
 
 def literal_index(node: ast.AST) -> Optional[int]:
@@ -24,6 +24,29 @@ def literal_index(node: ast.AST) -> Optional[int]:
         if isinstance(node.op, ast.UAdd):
             return node.operand.value
     return None
+
+
+def indexed_element(elements: List[ast.expr], index: int) -> Optional[ast.expr]:
+    """Return the selected expression, or None if its position depends on an unknown unpack.
+
+    Walk from the indexed end so an unpack on the other side cannot affect the result.
+    Raise IndexError if the entire sequence is known and the index is out of range.
+    """
+
+    def walk(items: List[ast.expr]) -> Iterator[ast.expr]:
+        for item in reversed(items) if index < 0 else items:
+            if isinstance(item, ast.Starred) and isinstance(item.value, (ast.List, ast.Tuple)):
+                yield from walk(item.value.elts)
+            else:
+                yield item
+
+    offset = -index - 1 if index < 0 else index
+    for position, item in enumerate(walk(elements)):
+        if isinstance(item, ast.Starred):
+            return None
+        if position == offset:
+            return item
+    raise IndexError(index)
 
 
 def as_literal(p: Union[str, int, float, bool, None]) -> ast.Constant:

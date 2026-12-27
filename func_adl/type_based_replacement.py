@@ -22,7 +22,7 @@ from typing import (
 )
 
 from .object_stream import ObjectStream
-from .util_ast import as_literal, literal_index, scan_for_metadata
+from .util_ast import as_literal, indexed_element, literal_index, scan_for_metadata
 from .util_types import (
     get_args,
     get_method_and_class,
@@ -907,10 +907,19 @@ def remap_by_types(
                 index = literal_index(t_node.slice)
                 if index is None:
                     raise ValueError(f"Tuple index in {ast.unparse(node)} is not valid.")
-                if not -len(t_node.value.elts) <= index < len(t_node.value.elts):
-                    raise ValueError(f"Index {index} out of range for {ast.unparse(node.value)}")
-                self._found_types[node] = self.lookup_type(t_node.value.elts[index])
-                self._found_types[t_node] = self.lookup_type(t_node.value.elts[index])
+                try:
+                    selected = indexed_element(t_node.value.elts, index)
+                except IndexError as error:
+                    raise ValueError(
+                        f"Index {index} out of range for {ast.unparse(node.value)}"
+                    ) from error
+                if selected is None:
+                    raise ValueError(
+                        f"Tuple index in {ast.unparse(node)} depends on unpacked values."
+                    )
+                element_type = self.lookup_type(selected)
+                self._found_types[node] = element_type
+                self._found_types[t_node] = element_type
             elif ((dc := self.lookup_type(t_node.value)) is not None) and is_dataclass(dc):
                 dc_types = get_type_hints(dc)
                 _slice = ast.literal_eval(t_node.slice)

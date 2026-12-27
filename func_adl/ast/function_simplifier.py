@@ -11,6 +11,7 @@ from func_adl.ast.func_adl_ast_utils import (
 )
 from func_adl.util_ast import (
     function_call,
+    indexed_element,
     lambda_body,
     lambda_body_replace,
     lambda_build,
@@ -440,11 +441,13 @@ class simplify_chained_calls(FuncADLNodeTransformer):
     def visit_Subscript_Sequence(self, v: Union[ast.Tuple, ast.List], s: ast.expr):
         """Resolve a literal index into a tuple or list, counting from the end if negative."""
         index = literal_index(s)
-        if index is None:
+        try:
+            selected = indexed_element(v.elts, index) if index is not None else None
+        except IndexError as error:
+            raise FuncADLIndexError(f"Index {index} out of range for {ast.unparse(v)}") from error
+        if selected is None:
             return ast.Subscript(v, s, ast.Load())
-        if not -len(v.elts) <= index < len(v.elts):
-            raise FuncADLIndexError(f"Index {index} out of range for {ast.unparse(v)}")
-        return copy.deepcopy(v.elts[index])
+        return copy.deepcopy(selected)
 
     def visit_Subscript_Dict(self, v: ast.Dict, s: ast.Constant):
         """
